@@ -1495,11 +1495,51 @@ function loadActiveBrandRows() {
   return supabaseClient.from("brands").select("*").eq("is_active", true).order("name");
 }
 
+async function loadWorkOrderPhaseRows(workOrderId = "") {
+  const pageSize = 500;
+  const rows = [];
+  const ids = new Set();
+  let total = null;
+  const incomplete = () => ({
+    data: null,
+    error: { message: "No se pudo confirmar la carga completa de las fases." },
+  });
+
+  try {
+    while (total === null || rows.length < total) {
+      let query = supabaseClient.from("work_order_phases").select(workOrderId ? "id" : "*", { count: "exact" });
+      if (workOrderId) query = query.eq("work_order_id", workOrderId);
+      const { data, error, count } = await query
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(rows.length, rows.length + pageSize - 1);
+
+      if (error) return { data: null, error };
+      if (!Number.isSafeInteger(count) || count < 0 || (total !== null && count !== total)
+        || !Array.isArray(data) || data.length > pageSize || rows.length + data.length > count
+        || (!data.length && rows.length < count)) return incomplete();
+
+      total = count;
+      for (const row of data) {
+        if (!row?.id || ids.has(row.id)) return incomplete();
+        ids.add(row.id);
+        rows.push(row);
+      }
+    }
+    return { data: rows, error: null };
+  } catch {
+    return incomplete();
+  }
+}
+
 async function loadSupabaseData() {
   if (!isSupabaseMode() || !dataState.session) return;
 
+  const loadUserId = dataState.session.user?.id;
   dataState.clientsReady = false;
   dataState.brandsReady = false;
+  dataState.workOrderPhasesReady = false;
 
   const [
     profileResult,
@@ -1532,12 +1572,7 @@ async function loadSupabaseData() {
       )
       .order("due_date", { ascending: true }),
     supabaseClient.from("brand_notification_recipients").select("brand_id,user_id"),
-    supabaseClient
-      .from("work_order_phases")
-      .select("*")
-      .order("sort_order", { ascending: true })
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true }),
+    loadWorkOrderPhaseRows(),
     supabaseClient.from("work_order_phase_comments").select("*").order("created_at", { ascending: true }),
     supabaseClient.from("production_planner_items").select("*").order("production_date", { ascending: true }),
     supabaseClient
@@ -1555,6 +1590,8 @@ async function loadSupabaseData() {
       .select("id,rule_key,title,channel,recipients,is_enabled,created_at,updated_at")
       .order("created_at", { ascending: true }),
   ]);
+
+  if (loadUserId !== dataState.session?.user?.id) return;
 
   const error =
     profileResult.error ||
@@ -2912,6 +2949,7 @@ function canModifyWorkOrderPhaseStructure(order) {
 function canReorderWorkOrderPhases(order) {
   return Boolean(
     canModifyWorkOrderPhaseStructure(order)
+    && (!isSupabaseMode() || dataState.workOrderPhasesReady)
     && workOrderPhases(order).length > 1
     && !state.workOrderPhaseReorderSavingId,
   );
@@ -6612,6 +6650,14 @@ function renderWorkOrderPhasesEditor(phases = [], options = {}) {
 }
 
 function renderWorkOrderPhaseProgress(order) {
+  if (isSupabaseMode() && order.dbId && !dataState.workOrderPhasesReady) {
+    return `
+      <div class="process-timeline-card">
+        <h3 class="section-title">Fases internas</h3>
+        <div class="small-muted">No se pudo confirmar la lista completa de fases. Recarga antes de editar la orden.</div>
+      </div>
+    `;
+  }
   const phases = workOrderPhases(order);
   if (!phases.length) {
     return `
@@ -12438,6 +12484,12 @@ function validateLoadedPhaseIntegrityBeforeSave(order, nextPhases = []) {
   return null;
 }
 
+async function hasCurrentWorkOrderPhaseIds(order) {
+  const loaded = new Set(workOrderPhases(order).map((phase) => phase.dbId));
+  const { data, error } = await loadWorkOrderPhaseRows(order.dbId);
+  return !error && loaded.size === data.length && data.every(({ id }) => loaded.has(id));
+}
+
 function validateWorkOrderValues(values, existingOrder = null) {
   if (!values.title) {
     showToast("Agrega un título para crear la OT");
@@ -13250,6 +13302,14 @@ async function updateWorkOrderFromForm() {
         phaseId: phaseIntegrityError.phaseId || "",
       });
       showToast(phaseIntegrityError.message || "No se guardó la OT porque las fases no están completas.");
+      return;
+    }
+
+    const editorUserId = dataState.session?.user?.id;
+    if (!(await hasCurrentWorkOrderPhaseIds(order))
+      || editorUserId !== dataState.session?.user?.id
+      || !dataState.workOrderPhasesReady) {
+      showToast("No se guardó la OT porque no se pudo confirmar que todas sus fases siguen cargadas. Recarga antes de editar.");
       return;
     }
 
