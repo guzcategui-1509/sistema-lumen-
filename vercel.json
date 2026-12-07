@@ -1,4 +1,7 @@
 {
+  "framework": null,
+  "buildCommand": "node build-lumen-static.mjs",
+  "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
@@ -59,7 +62,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!app.js|styles.css|config.js|assets/.*).*)",
+      "source": "/((?!app.js|styles.css|config.js|phase-reorder.js|paid-media-workspace.js|paid-media-admin.js|paid-media-workspace.css|paid-media-admin.css|assets/.*).*)",
       "destination": "/index.html"
     }
   ]
