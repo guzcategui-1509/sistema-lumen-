@@ -1,0 +1,10 @@
+supabase/
+tests/
+scripts/
+docs/
+.git/
+.env*
+*.md
+package*.json
+node_modules/
+dist/

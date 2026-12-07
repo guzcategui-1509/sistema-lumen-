@@ -5,7 +5,8 @@
   "description": "Lumen Workspace MVP interno para ordenes de trabajo, equipo y notificaciones.",
   "scripts": {
     "dev": "python3 -m http.server 4174 --bind 127.0.0.1",
-    "check": "node --check app.js && node --check phase-reorder.js && node --test tests/phase-reorder.test.js && node --test tests/work-order-conversation-loading.test.js && node --test tests/work-order-phase-assignment-preservation.test.js && node --test tests/brand-creation.test.js && node --test tests/work-order-conversation-contract.test.js"
+    "check": "node --check app.js && node --check phase-reorder.js && node --test tests/phase-reorder.test.js && node --test tests/work-order-conversation-loading.test.js && node --test tests/work-order-phase-assignment-preservation.test.js && node --test tests/brand-creation.test.js && node --test tests/work-order-conversation-contract.test.js && npm run check:paid-media-frontend",
+    "check:paid-media-frontend": "node --check paid-media-workspace.js && node --check paid-media-admin.js && node --test tests/paid-media-domain.test.js tests/paid-media-integration.test.js tests/paid-media-workspace-usd.test.js tests/paid-media-build.test.js"
   },
   "keywords": [
     "lumen",

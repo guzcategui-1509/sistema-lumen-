@@ -1,0 +1,50 @@
+.lpma-admin {
+  box-sizing: border-box; width: 100%; min-width: 0;
+  color: var(--ink, #14231c); background: var(--surface, #fff);
+  border-top: 1px solid var(--line, #dde5dd);
+  font: 14px/1.5 Arial, sans-serif; letter-spacing: 0;
+}
+.lpma-admin *, .lpma-admin *::before, .lpma-admin *::after { box-sizing: border-box; letter-spacing: 0; }
+.lpma-admin .lpma-summary { min-height: 44px; padding: 12px 0; font-weight: 800; cursor: pointer; overflow-wrap: anywhere; }
+.lpma-body { padding: 0 0 16px; min-width: 0; }
+.lpma-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 8px 0 16px; }
+.lpma-admin p { margin: 0; }
+.lpma-status { flex: 1 1 220px; min-height: 24px; overflow-wrap: anywhere; }
+.lpma-error { color: #a52e28; }
+.lpma-form { padding: 16px 0; margin: 0; border-top: 1px solid var(--line, #dde5dd); }
+.lpma-admin .lpma-fieldset { display: block; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.lpma-admin legend { padding: 0 0 10px; font-size: 14px; font-weight: 800; overflow-wrap: anywhere; }
+.lpma-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.lpma-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.lpma-admin .lpma-field input, .lpma-admin .lpma-field select {
+  width: 100%; min-width: 0; max-width: 100%; min-height: 44px; padding: 8px 10px;
+  font: inherit; font-weight: 400; background: #fff; color: var(--ink, #14231c);
+  border: 1px solid var(--line-strong, #bfcabe); border-radius: 6px;
+}
+.lpma-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lpma-admin .lpma-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; max-width: 100%; padding: 8px 14px; border: 1px solid transparent;
+  border-radius: 8px; background: var(--navy, #10231a); color: #fff;
+  font: inherit; font-weight: 800; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+}
+.lpma-admin .lpma-button:hover:not(:disabled) { background: #173827; }
+.lpma-toolbar .lpma-button { border-color: var(--line-strong, #bfcabe); background: #fff; color: var(--ink, #14231c); }
+.lpma-toolbar .lpma-button:hover:not(:disabled) { background: var(--green-soft, #eafff3); }
+.lpma-admin :disabled { cursor: not-allowed; }
+.lpma-admin input:disabled, .lpma-admin select:disabled, .lpma-admin button:disabled { opacity: .55; }
+.lpma-admin :focus-visible { outline: 2px solid var(--cyan, #12818f); outline-offset: 3px; }
+.lpma-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.lpma-admin .lpma-toggle input { appearance: auto; width: 20px; height: 20px; flex: 0 0 20px; margin: 0; accent-color: #157a44; }
+.lpma-section { padding: 16px 0; border-top: 1px solid var(--line, #dde5dd); min-width: 0; }
+.lpma-admin h4 { margin: 0 0 10px; font-size: 14px; overflow-wrap: anywhere; }
+.lpma-list { margin: 0; padding: 0; list-style: none; }
+.lpma-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line, #dde5dd); min-width: 0; overflow-wrap: anywhere; }
+.lpma-row:last-child { border-bottom: 0; }
+.lpma-muted, .lpma-empty { color: var(--muted, #667169); font-size: 12px; }
+.lpma-admin .lpma-audit-details { margin: 0; padding: 0; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 12px/1.5 monospace; background: none; color: var(--ink, #14231c); }
+@media (max-width: 600px) {
+  .lpma-fields { grid-template-columns: minmax(0, 1fr); }
+  .lpma-toolbar { align-items: stretch; }
+  .lpma-toolbar .lpma-status { flex-basis: 100%; }
+}

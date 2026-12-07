@@ -5,6 +5,7 @@ const modules = [
   { key: "brand-config", label: "Config. de marca", icon: "BR" },
   { key: "work-orders", label: "Órdenes de trabajo", icon: "OT" },
   { key: "production-planner", label: "Planificador de producción", icon: "PP" },
+  { key: "paid-media", label: "Paid Media", icon: "PM" },
   { key: "notifications", label: "Notificaciones", icon: "NT" },
   { key: "productions", label: "Producciones", icon: "PR" },
   { key: "content", label: "Contenido", icon: "CO" },
@@ -21,18 +22,22 @@ const modules = [
 const ALL_BRANDS_ID = "all-brands";
 const OPERATIONS_MODE = true;
 const ENABLE_AI_ASSISTANT = false;
+// Enabled only by the internal deployment configuration and live server capability.
+const ENABLE_PAID_MEDIA = window.LUMEN_PAID_MEDIA_CONFIG?.enabled === true;
+let paidMediaWorkspace = null;
+let paidMediaAdmin = null;
 const APP_BUILD_MARKER = "phase-debug-2026-07-24-v7d-fix-next-status";
 const phaseReorder = globalThis.LumenPhaseReorder;
 const DEBUG_INTERACTIONS =
   typeof window !== "undefined" &&
   (new URLSearchParams(window.location.search).has("debugInteractions") || window.localStorage?.getItem("lumen_debug_interactions") === "1");
 const aiModuleKeys = ["copywriting", "creativity"];
-const managementModuleKeys = ["dashboard", "work-orders", "calendar", "brands", "production-planner", "team", "reports", "notifications", "profile", "settings"];
+const managementModuleKeys = ["dashboard", "work-orders", "calendar", "brands", "production-planner", "paid-media", "team", "reports", "notifications", "profile", "settings"];
 const operationalUserModuleKeys = ["dashboard", "work-orders", "calendar", "profile"];
 const operationalModuleKeys = managementModuleKeys;
 const operationalNavGroups = [
   { label: "Operación", keys: ["dashboard", "work-orders", "calendar", "brands"] },
-  { label: "Gestión", keys: ["production-planner", "team", "reports", "notifications"] },
+  { label: "Gestión", keys: ["production-planner", "paid-media", "team", "reports", "notifications"] },
   { label: "Sistema", keys: ["profile", "settings"] },
 ];
 let supabaseClient = null;
@@ -68,6 +73,7 @@ const dataState = {
   error: "",
   session: null,
   profile: null,
+  paidMediaCapabilities: { enabled: false, canConfigure: false },
   clientsReady: false,
   brandsReady: false,
   brandNotificationRecipientsReady: false,
@@ -1541,6 +1547,13 @@ async function loadSupabaseData() {
   dataState.brandsReady = false;
   dataState.workOrderPhasesReady = false;
 
+  dataState.paidMediaCapabilities = { enabled: false, canConfigure: false };
+  if (ENABLE_PAID_MEDIA) {
+    const capabilities = await supabaseClient.rpc("paid_media_capabilities");
+    if (loadUserId !== dataState.session?.user?.id) return;
+    if (!capabilities.error) dataState.paidMediaCapabilities = capabilities.data || {};
+  }
+
   const [
     profileResult,
     clientsResult,
@@ -1907,6 +1920,7 @@ function moduleDisplayLabel(module) {
 }
 
 function canOpenModule(key) {
+  if (key === "paid-media") return ENABLE_PAID_MEDIA && isSupabaseMode() && Boolean(dataState.session) && dataState.paidMediaCapabilities.enabled === true;
   if (!ENABLE_AI_ASSISTANT && aiModuleKeys.includes(key)) return false;
   if (key === "notifications") return canAccessNotificationModule();
   if (key === "production-planner") return canAccessProductionPlanner();
@@ -4180,6 +4194,10 @@ function restoreWorkOrderDetailScrollPosition(previousPosition) {
 }
 
 function render() {
+  paidMediaWorkspace?.destroy();
+  paidMediaAdmin?.destroy();
+  paidMediaWorkspace = null;
+  paidMediaAdmin = null;
   if (isSupabaseMode() && dataState.loading && !dataState.initialized) {
     document.getElementById("app").innerHTML = renderLoadingScreen();
     return;
@@ -4286,6 +4304,8 @@ function render() {
     ${renderDebugInteractionsPanel()}
   `;
   bindEvents();
+  mountPaidMediaWorkspace();
+  mountPaidMediaSync().catch(() => debugInteraction("paid-media:sync-controls-failed", {code:"PAID_MEDIA_SYNC_CONTROLS_FAILED"}));
   restoreWorkOrderDetailScrollPosition(detailScrollPosition);
   if (isSupabaseMode() && dataState.session && state.mentionInbox.status === "idle") {
     loadMyWorkOrderMentions().catch((error) => {
@@ -4371,6 +4391,7 @@ function renderModule() {
     "brand-config": renderBrandConfig,
     "work-orders": renderWorkOrders,
     "production-planner": renderProductionPlanner,
+    "paid-media": () => '<section class="section"><h2>Paid Media</h2><div id="paid-media-sync-controls"></div><div id="paid-media-workspace"></div><div id="paid-media-admin"></div></section>',
     notifications: renderNotifications,
     productions: renderProductions,
     content: renderContent,
@@ -4384,6 +4405,141 @@ function renderModule() {
     settings: renderSettings,
   };
   return (views[state.currentModule] || renderDashboard)();
+}
+
+function mountPaidMediaWorkspace() {
+  paidMediaWorkspace?.destroy();
+  paidMediaWorkspace = null;
+  const container = document.getElementById("paid-media-workspace");
+  if (!container || !canOpenModule("paid-media") || !globalThis.LumenPaidMediaWorkspace) return;
+  paidMediaWorkspace = globalThis.LumenPaidMediaWorkspace.mount(container, {
+    brands: brands.filter((brand) => !(window.LUMEN_PAID_MEDIA_CONFIG?.excludedBrandIds || []).includes(brand.id)),
+    request: async (action, payload) => {
+      if (!canOpenModule("paid-media")) throw new Error("No tienes acceso a Paid Media.");
+      // functions.invoke parses image/* responses as text in some v2 clients.
+      // Fetch the authenticated binary directly so the original bytes survive.
+      if (action === "media") {
+        const { data: auth, error: sessionError } = await supabaseClient.auth.getSession();
+        const config = getSupabaseConfig();
+        if (sessionError || !auth.session || !config) throw new Error("Vuelve a iniciar sesion para consultar el medio.");
+        const response = await fetch(`${config.url}/functions/v1/paid-media`, {
+          method: "POST", headers: { authorization: `Bearer ${auth.session.access_token}`, apikey: config.anonKey, "content-type": "application/json" },
+          body: JSON.stringify({ ...payload, action }), signal: AbortSignal.timeout(20000),
+        });
+        if (!response.ok) throw new Error("El medio original no esta disponible o ya no tienes acceso.");
+        return { blob: await response.blob() };
+      }
+      const { data, error } = await supabaseClient.functions.invoke("paid-media", { body: { ...payload, action } });
+      if (error) throw new Error("No se pudo consultar Paid Media. Revisa tus permisos o intenta nuevamente.");
+      return data;
+    },
+    onError: () => debugInteraction("paid-media:request-failed", { code: "PAID_MEDIA_REQUEST_FAILED" }),
+  });
+  if (dataState.paidMediaCapabilities.canConfigure === true && globalThis.LumenPaidMediaAdmin) {
+    paidMediaAdmin = globalThis.LumenPaidMediaAdmin.mount(document.getElementById("paid-media-admin"), {
+      brands, users,
+      request: async (action, payload) => {
+        if (!canOpenModule("paid-media") || dataState.paidMediaCapabilities.canConfigure !== true) throw new Error("Acceso administrativo requerido.");
+        const rpcNames = { catalog: "paid_media_admin_catalog", "register-account": "paid_media_register_account", "assign-campaign": "paid_media_assign_campaign", "set-access": "paid_media_set_access" };
+        if (!rpcNames[action]) throw new Error("Accion no disponible.");
+        const { data, error } = await supabaseClient.rpc(rpcNames[action], payload);
+        if (error) throw new Error("No se pudo guardar la configuracion. Revisa los datos y tus permisos.");
+        return data;
+      },
+      onError: () => debugInteraction("paid-media:config-failed", { code: "PAID_MEDIA_CONFIG_FAILED" }),
+    });
+  }
+}
+
+let activePaidMediaSync = null;
+
+async function mountPaidMediaSync() {
+  const host = document.getElementById("paid-media-sync-controls");
+  if (!host || !canOpenModule("paid-media")) return;
+  const {data, error} = await supabaseClient.rpc("paid_media_sync_catalog");
+  if (!host.isConnected || error || !Array.isArray(data?.accounts) || !data.accounts.length) return;
+  const panel = document.createElement("details");
+  const title = document.createElement("summary"); title.textContent = "Actualizar datos de Windsor"; panel.append(title);
+  const form = document.createElement("form"); form.className = "lpm-filters";
+  function field(label, input) { const wrap = document.createElement("label"); wrap.className = "lpm-field"; wrap.textContent = label; wrap.append(input); form.append(wrap); return input; }
+  const account = field("Cuenta a actualizar", document.createElement("select"));
+  account.required = true; account.append(new Option("Seleccionar cuenta", ""));
+  account.append(new Option("Todas las cuentas autorizadas", "all"));
+  data.accounts.forEach((row, i) => account.append(new Option(`${row.name} · ${row.platform}`, String(i))));
+  const from = field("Actualizar desde", document.createElement("input")); from.type = "date"; from.required = true;
+  const to = field("Actualizar hasta", document.createElement("input")); to.type = "date"; to.required = true;
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10); from.value = yesterday; to.value = yesterday;
+  const button = document.createElement("button"); button.type = "submit"; button.className = "lpm-button"; button.textContent = "Sincronizar cuenta"; form.append(button);
+  const status = document.createElement("p"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
+  panel.append(form, status); host.replaceChildren(panel);
+  const actorId = dataState.session?.user?.id;
+  const existing = activePaidMediaSync?.actorId === actorId ? activePaidMediaSync : null;
+  const showProgress = job => {
+    if (!host.isConnected) return;
+    button.disabled = job.busy;
+    status.textContent = job.message;
+  };
+  if (existing) {
+    existing.show = showProgress;
+    showProgress(existing);
+  }
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!actorId || !host.isConnected || !canOpenModule("paid-media")
+      || (activePaidMediaSync?.actorId === actorId && activePaidMediaSync.busy)) return;
+    if (account.value === "") return;
+    const sources = account.value === "all" ? data.accounts : [data.accounts[Number(account.value)]].filter(Boolean);
+    const dayMs = 86400000;
+    const first = Date.parse(from.value + "T00:00:00Z");
+    const last = Date.parse(to.value + "T00:00:00Z");
+    if (!sources.length || !Number.isFinite(first) || !Number.isFinite(last) || first > last || last - first > 61 * dayMs) {
+      status.textContent = "Selecciona un período de hasta 62 días.";
+      return;
+    }
+    const dateText = day => new Date(day).toISOString().slice(0,10);
+    const ranges = [];
+    for (let start = first; start <= last; start += 7 * dayMs) {
+      ranges.push({dateFrom:dateText(start), dateTo:dateText(Math.min(start + 6 * dayMs, last))});
+    }
+    const tasks = sources.flatMap(source => ranges.map(range => ({source, range})));
+    const failures = [];
+    let finished = 0;
+    let saved = 0;
+    const job = {actorId,busy:true,message:"Sincronizando con Windsor...",show:showProgress};
+    activePaidMediaSync = job;
+    const update = message => {
+      job.message = message;
+      job.show(job);
+    };
+    update(job.message);
+    try {
+      const syncBatch = async () => {
+        for (let task = tasks.shift(); task && dataState.session?.user?.id === actorId && canOpenModule("paid-media"); task = tasks.shift()) {
+          const {source, range} = task;
+          const label = `${source.name} (${range.dateFrom} a ${range.dateTo})`;
+          try {
+            const {data: result, error} = await supabaseClient.functions.invoke("paid-media-sync", {
+              body:{platform:source.platform, accountId:source.account_id, ...range}
+            });
+            saved += Number(result?.persistedDays) || 0;
+            if (error || result?.complete !== true) failures.push(result?.pendingDays?.length
+              ? `${source.name} (${result.pendingDays.join(", ")})` : label);
+          } catch {
+            failures.push(label);
+          }
+          finished += 1;
+          update(`Sincronizando con Windsor… ${finished}/${sources.length * ranges.length} lotes revisados.`);
+        }
+      };
+      await Promise.all(Array.from({length:Math.min(3,tasks.length)}, syncBatch));
+      if (finished !== sources.length * ranges.length) {
+        update(`Sincronización interrumpida. ${saved} días por cuenta actualizados.`);
+      } else update(failures.length
+        ? `Sincronización parcial. ${saved} días por cuenta actualizados. Pendientes: ${failures.join("; ")}.`
+        : `Sincronización completada. ${saved} días por cuenta actualizados. Aplica los filtros para consultar los resultados.`);
+    } catch(error) { update(error.message); }
+    finally { job.busy = false; job.show(job); }
+  });
 }
 
 function renderBrandHero() {
